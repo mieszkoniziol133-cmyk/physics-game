@@ -2030,40 +2030,78 @@ function copyRoomCode() {
    GRA – NAUCZYCIEL
 ========================================= */
 
+
 function shuffleQuestion(question) {
-    if (!Array.isArray(question) || question.length < 3) {
-        return question;
+    if (!question) return question;
+
+    // Obsługa pytań zapisanych jako obiekty.
+    if (
+        !Array.isArray(question) &&
+        typeof question === "object"
+    ) {
+        const options = question.options;
+
+        if (!Array.isArray(options) || options.length < 2) {
+            return question;
+        }
+
+        const correct = Number(question.correct);
+
+        if (
+            !Number.isInteger(correct) ||
+            correct < 0 ||
+            correct >= options.length
+        ) {
+            console.error("Nieprawidłowy indeks poprawnej odpowiedzi:", question);
+            return question;
+        }
+
+        const shuffled = options.map((answer, index) => ({
+            answer,
+            isCorrect: index === correct
+        }));
+
+        for (let i = shuffled.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+        }
+
+        return {
+            ...question,
+            options: shuffled.map(item => item.answer),
+            correct: shuffled.findIndex(item => item.isCorrect)
+        };
     }
 
-    const text = question[0];
-    const options = question[1];
-    const correct = question[2];
-    const explanation = question[3] || "";
+    // Obsługa starszego formatu tablicowego.
+    if (Array.isArray(question) && question.length >= 3) {
+        const [text, options, correct, explanation = ""] = question;
 
-    if (!Array.isArray(options) || options.length === 0) {
-        return question;
+        if (!Array.isArray(options) || options.length < 2) {
+            return question;
+        }
+
+        const shuffled = options.map((answer, index) => ({
+            answer,
+            isCorrect: index === correct
+        }));
+
+        for (let i = shuffled.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+        }
+
+        return [
+            text,
+            shuffled.map(item => item.answer),
+            shuffled.findIndex(item => item.isCorrect),
+            explanation
+        ];
     }
 
-    const shuffled = options.map((answer, index) => ({
-        answer: answer,
-        isCorrect: index === correct
-    }));
-
-    for (let i = shuffled.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-
-        const temp = shuffled[i];
-        shuffled[i] = shuffled[j];
-        shuffled[j] = temp;
-    }
-
-    return [
-        text,
-        shuffled.map(item => item.answer),
-        shuffled.findIndex(item => item.isCorrect),
-        explanation
-    ];
+    return question;
 }
+
 
 function startGame() {
     if (role !== "teacher" || !gameQuestions.length) return;
