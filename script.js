@@ -33,6 +33,9 @@ let labDragging = null;
 let labPotDragging = null;
 let labWasDragging = false;
 
+let gamePaused = false;
+let pausedTimeRemaining = 0;
+
 /* =========================================
    POMOCNICZE
 ========================================= */
@@ -160,6 +163,24 @@ function connectChannel(code) {
             }
         })
 
+
+.on("broadcast", { event: "player_kicked" }, ({ payload }) => {
+    if (role !== "student") return;
+    if (payload.playerId !== studentId) return;
+
+    alert("Zostałeś usunięty z pokoju.");
+
+    clearInterval(timerInterval);
+    closeChannel();
+
+    players = [];
+    gamePaused = false;
+
+    showScreen("home");
+})
+
+
+
         .on("broadcast", { event: "game_start" }, ({ payload }) => {
             if (role === "student") {
                 gameQuestions = payload.questions || [];
@@ -167,20 +188,82 @@ function connectChannel(code) {
             }
         })
 
-        .on("broadcast", { event: "answer" }, ({ payload }) => {
-            if (role !== "teacher") return;
 
-            if (!questionEnded) {
-                receivedAnswers[payload.playerId] = payload.answer;
-                updateAnswerCount();
-            }
-        })
+.on("broadcast", { event: "game_pause" }, ({ payload }) => {
+    if (role !== "student") return;
+
+    gamePaused = true;
+    pausedTimeRemaining = payload.remaining;
+
+    clearInterval(timerInterval);
+
+    $("studentPauseOverlay").classList.remove("hidden");
+    $("studentQuestionArea").classList.add("hidden");
+})
+
+.on("broadcast", { event: "game_resume" }, ({ payload }) => {
+    if (role !== "student") return;
+
+    gamePaused = false;
+
+    questionDeadline = Date.now() + payload.remaining * 1000;
+
+    $("studentPauseOverlay").classList.add("hidden");
+    $("studentQuestionArea").classList.remove("hidden");
+
+    startStudentTimer();
+})
+
+
+        .on("broadcast", { event: "answer" }, ({ payload }) => {
+    if (role !== "teacher") return;
+    if (questionEnded) return;
+
+    // Każdy uczeń może odpowiedzieć tylko raz.
+    if (
+        !Object.prototype.hasOwnProperty.call(
+            receivedAnswers,
+            payload.playerId
+        )
+    ) {
+        receivedAnswers[payload.playerId] = payload.answer;
+        updateAnswerCount();
+    }
+})
 
         .on("broadcast", { event: "reveal" }, ({ payload }) => {
             if (role === "student") {
                 showStudentReveal(payload);
             }
         })
+
+
+.on("broadcast", { event: "game_pause" }, ({ payload }) => {
+    if (role !== "student") return;
+
+    gamePaused = true;
+    pausedTimeRemaining = payload.remaining;
+
+    clearInterval(studentTimerInterval);
+
+    $("studentPauseOverlay").classList.remove("hidden");
+    $("studentQuestionArea").classList.add("hidden");
+})
+
+.on("broadcast", { event: "game_resume" }, ({ payload }) => {
+    if (role !== "student") return;
+
+    gamePaused = false;
+    questionDeadline = Date.now() + payload.remaining * 1000;
+
+    $("studentPauseOverlay").classList.add("hidden");
+    $("studentQuestionArea").classList.remove("hidden");
+
+    if (typeof startStudentTimer === "function") {
+        startStudentTimer();
+    }
+})
+
 
         .on("broadcast", { event: "next_question" }, ({ payload }) => {
             if (role === "student") {
@@ -1918,6 +2001,7 @@ function coloredNicknameHTML(player) {
 
     return name;
 }
+
 function renderLobbyPlayers() {
     const box = $("lobbyPlayers");
     if (!box) return;
@@ -1925,7 +2009,14 @@ function renderLobbyPlayers() {
     box.innerHTML = players.map(player => `
         <div class="player-row">
             <span>${coloredNicknameHTML(player)}</span>
-            <b>Gotowy</b>
+            <b>${player.id === "teacher" ? "Nauczyciel" : "Gotowy"}</b>
+
+            ${role === "teacher" && player.id !== "teacher" ? `
+                <button class="small-button danger-button"
+                    onclick="removePlayer('${player.id}')">
+                    Usuń
+                </button>
+            ` : ""}
         </div>
     `).join("");
 }
@@ -1992,6 +2083,9 @@ function startQuestion() {
     receivedAnswers = {};
 
     const data = shuffleQuestion(gameQuestions[currentQuestion]);
+
+    // Zapisujemy przetasowane pytanie również po stronie nauczyciela.
+    gameQuestions[currentQuestion] = data;
     const time = Number($("questionTime").value);
 
     questionDeadline = Date.now() + time * 1000;
@@ -2023,10 +2117,15 @@ function startQuestion() {
     startTeacherTimer();
 }
 
+
 function startTeacherTimer() {
     clearInterval(timerInterval);
 
+    gamePaused = false;
+
     function tick() {
+        if (gamePaused) return;
+
         const remaining = Math.max(
             0,
             Math.ceil((questionDeadline - Date.now()) / 1000)
@@ -2064,6 +2163,7 @@ function updateAnswerCount() {
 }
 
 
+
 function revealAnswer() {
     if (questionEnded) return;
 
@@ -2072,18 +2172,35 @@ function revealAnswer() {
 
     const data = gameQuestions[currentQuestion];
 
-    Object.entries(receivedAnswers).forEach(([id, answer]) => {
+    // Kolejność odpowiedzi według ich odebrania przez nauczyciela.
+    const answers = Object.entries(receivedAnswers);
+
+    let correctPlace = 0;
+
+    answers.forEach(([id, answer]) => {
         const player = players.find(p => p.id === id);
 
-        if (player && answer === data.correct) {
-            player.score += 100;
+        if (!player) return;
+
+        if (answer === data.correct) {
+            // 100, 99, 98, 97... minimum 1 punkt.
+            const points = Math.max(1, 100 - correctPlace);
+
+            player.score += points;
+            correctPlace++;
+
+            console.log(
+                `${player.nickname}: +${points} pkt`
+            );
         }
     });
 
     const buttons = $("teacherOptions").querySelectorAll(".answer-option");
 
     buttons.forEach((button, index) => {
-        if (index === data.correct) button.classList.add("correct");
+        if (index === data.correct) {
+            button.classList.add("correct");
+        }
     });
 
     $("teacherExplanation").textContent =
@@ -2119,10 +2236,15 @@ function showStudentQuestion(data) {
 
     clearInterval(timerInterval);
 
-    myAnswer = null;
-    questionEnded = Boolean(data.ended);
-    questionDeadline = data.deadline || Date.now();
+gamePaused = false;
+pausedTimeRemaining = 0;
 
+$("studentPauseOverlay").classList.add("hidden");
+$("studentQuestionArea").classList.remove("hidden");
+
+myAnswer = null;
+questionEnded = Boolean(data.ended);
+questionDeadline = data.deadline || Date.now();
     showScreen("studentGame");
 
     $("studentProgress").textContent =
@@ -2143,33 +2265,32 @@ function showStudentQuestion(data) {
     startStudentTimer();
 }
 
-function startStudentTimer() {
+
+function startTeacherTimer() {
     clearInterval(timerInterval);
 
+    gamePaused = false;
+
     function tick() {
+        if (gamePaused) return;
+
         const remaining = Math.max(
             0,
             Math.ceil((questionDeadline - Date.now()) / 1000)
         );
 
-        $("studentTimer").textContent = remaining;
+        $("teacherTimer").textContent = remaining;
 
         if (remaining <= 0) {
             clearInterval(timerInterval);
-
-            document.querySelectorAll("#studentOptions button")
-                .forEach(button => button.disabled = true);
-
-            if (myAnswer === null) {
-                $("studentFeedback").textContent =
-                    "Czas minął. Czekaj na wyniki.";
-            }
+            revealAnswer();
         }
     }
 
     tick();
     timerInterval = setInterval(tick, 200);
 }
+
 
 function submitAnswer(index) {
     if (myAnswer !== null || questionEnded) return;
@@ -7003,3 +7124,110 @@ document.addEventListener("click", function(event) {
         openSecretTerminal();
     }
 });
+function startStudentTimer() {
+    clearInterval(timerInterval);
+
+    function tick() {
+        if (gamePaused) return;
+
+        const remaining = Math.max(
+            0,
+            Math.ceil((questionDeadline - Date.now()) / 1000)
+        );
+
+        $("studentTimer").textContent = remaining;
+
+        if (remaining <= 0) {
+            clearInterval(timerInterval);
+
+            document.querySelectorAll("#studentOptions button")
+                .forEach(button => button.disabled = true);
+
+            if (myAnswer === null) {
+                $("studentFeedback").textContent =
+                    "Czas minął. Czekaj na wyniki.";
+            }
+        }
+    }
+
+    tick();
+    timerInterval = setInterval(tick, 200);
+}
+
+function toggleGamePause() {
+    if (role !== "teacher" || questionEnded) return;
+
+    const button = $("pauseGameButton");
+    const status = $("teacherPauseStatus");
+
+    if (!gamePaused) {
+        const remaining = Math.max(
+            0,
+            Math.ceil((questionDeadline - Date.now()) / 1000)
+        );
+
+        if (remaining <= 0) {
+            revealAnswer();
+            return;
+        }
+
+        gamePaused = true;
+        pausedTimeRemaining = remaining;
+
+        clearInterval(timerInterval);
+
+        status.classList.remove("hidden");
+        button.textContent = "▶ Wznów";
+
+        sendEvent("game_pause", {
+            remaining: pausedTimeRemaining
+        });
+
+    } else {
+        gamePaused = false;
+
+        questionDeadline = Date.now() + pausedTimeRemaining * 1000;
+
+        status.classList.add("hidden");
+        button.textContent = "⏸ Pauza";
+
+        startTeacherTimer();
+
+        sendEvent("game_resume", {
+            remaining: pausedTimeRemaining
+        });
+    }
+}
+
+function removePlayer(playerId) {
+if (role !== "teacher") return;
+if (playerId === "teacher") return;
+
+    if (role !== "teacher") return;
+
+    const player = players.find(p => p.id === playerId);
+if (!player) return;
+
+// Nie można usunąć nauczyciela.
+if (player.id === studentId) return;
+if (player.role === "teacher") return;
+    const confirmed = confirm(
+        `Czy na pewno usunąć gracza ${player.nickname}?`
+    );
+
+    if (!confirmed) return;
+
+    sendEvent("player_kicked", {
+        playerId: playerId,
+        nickname: player.nickname
+    });
+
+    players = players.filter(p => p.id !== playerId);
+
+    renderLobbyPlayers();
+    updateRanking();
+
+    sendEvent("player_list", {
+        players: players
+    });
+}
