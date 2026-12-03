@@ -137,36 +137,61 @@
     <p id="studentLobbyMessage"></p>
 </section>
 
+
 <section id="teacherGame" class="screen hidden">
     <div class="game-top">
         <span id="teacherProgress">Pytanie 1</span>
         <span id="teacherTimer" class="timer">20</span>
+        <button class="small-button" onclick="toggleGamePause()" id="pauseGameButton">
+            ⏸ Pauza
+        </button>
         <button class="small-button" onclick="projectorMode()">Projektor</button>
     </div>
+
+    <p id="teacherPauseStatus" class="muted hidden">
+        ⏸ Gra jest wstrzymana
+    </p>
+
     <div class="question-card">
         <h2 id="teacherQuestion"></h2>
         <div id="teacherOptions" class="options"></div>
         <p id="answerCount" class="muted"></p>
         <div id="teacherExplanation" class="explanation hidden"></div>
     </div>
+
     <div class="ranking-panel">
         <h3>Ranking na żywo</h3>
         <div id="teacherRanking"></div>
     </div>
-    <button id="nextQuestionButton" class="hidden" onclick="nextQuestion()">Następne pytanie</button>
+
+    <button id="nextQuestionButton" class="hidden" onclick="nextQuestion()">
+        Następne pytanie
+    </button>
 </section>
+
+
 
 <section id="studentGame" class="screen hidden">
     <div class="game-top">
         <span id="studentProgress"></span>
         <span id="studentTimer" class="timer">20</span>
     </div>
-    <div class="question-card">
-        <h2 id="studentQuestion">Oczekiwanie...</h2>
-        <div id="studentOptions" class="options"></div>
-        <div id="studentFeedback"></div>
+
+    <div id="studentPauseOverlay" class="question-card hidden">
+        <div class="card-icon">⏸️</div>
+        <h2>Gra została wstrzymana</h2>
+        <p class="muted">Poczekaj, aż nauczyciel wznowi rozgrywkę.</p>
+    </div>
+
+    <div id="studentQuestionArea">
+        <div class="question-card">
+            <h2 id="studentQuestion">Oczekiwanie...</h2>
+            <div id="studentOptions" class="options"></div>
+            <div id="studentFeedback"></div>
+        </div>
     </div>
 </section>
+
 
 <section id="results" class="screen hidden">
     <div class="hero">
