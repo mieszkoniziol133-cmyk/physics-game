@@ -36,6 +36,8 @@ let labWasDragging = false;
 let gamePaused = false;
 let pausedTimeRemaining = 0;
 
+let correctPositionCounts = {};
+
 /* =========================================
    POMOCNICZE
 ========================================= */
@@ -2031,76 +2033,65 @@ function copyRoomCode() {
 ========================================= */
 
 
+
 function shuffleQuestion(question) {
     if (!question) return question;
 
-    // Obsługa pytań zapisanych jako obiekty.
-    if (
-        !Array.isArray(question) &&
-        typeof question === "object"
-    ) {
-        const options = question.options;
+    const isArray = Array.isArray(question);
 
-        if (!Array.isArray(options) || options.length < 2) {
-            return question;
-        }
+    const options = isArray ? question[1] : question.options;
+    const correct = Number(isArray ? question[2] : question.correct);
 
-        const correct = Number(question.correct);
-
-        if (
-            !Number.isInteger(correct) ||
-            correct < 0 ||
-            correct >= options.length
-        ) {
-            console.error("Nieprawidłowy indeks poprawnej odpowiedzi:", question);
-            return question;
-        }
-
-        const shuffled = options.map((answer, index) => ({
-            answer,
-            isCorrect: index === correct
-        }));
-
-        for (let i = shuffled.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-        }
-
-        return {
-            ...question,
-            options: shuffled.map(item => item.answer),
-            correct: shuffled.findIndex(item => item.isCorrect)
-        };
+    if (!Array.isArray(options) || options.length < 2) {
+        return question;
     }
 
-    // Obsługa starszego formatu tablicowego.
-    if (Array.isArray(question) && question.length >= 3) {
-        const [text, options, correct, explanation = ""] = question;
+    if (
+        !Number.isInteger(correct) ||
+        correct < 0 ||
+        correct >= options.length
+    ) {
+        console.error("Nieprawidłowa poprawna odpowiedź:", question);
+        return question;
+    }
 
-        if (!Array.isArray(options) || options.length < 2) {
-            return question;
-        }
+    const correctAnswer = options[correct];
 
-        const shuffled = options.map((answer, index) => ({
-            answer,
-            isCorrect: index === correct
-        }));
+    const wrongAnswers = options.filter(
+        (_, index) => index !== correct
+    );
 
-        for (let i = shuffled.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-        }
+    // Mieszamy błędne odpowiedzi.
+    for (let i = wrongAnswers.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [wrongAnswers[i], wrongAnswers[j]] =
+            [wrongAnswers[j], wrongAnswers[i]];
+    }
 
+    // Wybieramy pozycję z najmniejszą dotychczasową liczbą wystąpień.
+    const newCorrectPosition =
+        getBalancedCorrectPosition(options.length);
+
+    const newOptions = [...wrongAnswers];
+
+    newOptions.splice(newCorrectPosition, 0, correctAnswer);
+
+    if (isArray) {
         return [
-            text,
-            shuffled.map(item => item.answer),
-            shuffled.findIndex(item => item.isCorrect),
-            explanation
+            question[0],
+            newOptions,
+            newCorrectPosition,
+            question[3] || ""
         ];
     }
 
-    return question;
+    return {
+        ...question,
+        options: newOptions,
+        correct: newCorrectPosition
+    };
 }
+
 
 
 function startGame() {
@@ -2108,6 +2099,7 @@ function startGame() {
 
     gameStarted = true;
     currentQuestion = 0;
+    correctPositionCounts = {};
     startQuestion();
 }
 
@@ -7268,4 +7260,28 @@ if (player.role === "teacher") return;
     sendEvent("player_list", {
         players: players
     });
+}
+function getBalancedCorrectPosition(optionCount) {
+    if (!correctPositionCounts[optionCount]) {
+        correctPositionCounts[optionCount] =
+            Array(optionCount).fill(0);
+    }
+
+    const counts = correctPositionCounts[optionCount];
+    const minimum = Math.min(...counts);
+
+    const available = [];
+
+    counts.forEach((count, index) => {
+        if (count === minimum) {
+            available.push(index);
+        }
+    });
+
+    const position =
+        available[Math.floor(Math.random() * available.length)];
+
+    counts[position]++;
+
+    return position;
 }
